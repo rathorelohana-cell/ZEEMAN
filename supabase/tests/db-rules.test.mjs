@@ -55,3 +55,7 @@ await ex(`set role service_role`); console.log('svc', (await db.query(`select st
 await as(U.rest, `select id,status from orders order by id`, 'restaurant now sees paid online order');
 await as(U.cust, `select status from customer_cancel_order(${o1.id})`, 'cancel delivered (should FAIL)');
 await as(U.cust, `select status,payment_status from customer_cancel_order(${o2.id})`, 'cancel paid placed -> refund_due');
+const o3 = (await as(U.cust, `select * from place_order('${rid}', '[{"id":"${items[1].id}","qty":1}]', 'online', 'C','addr','99')`, 'online order 3'))[0];
+await ex(`update orders set razorpay_order_id='order_Y' where id=${o3.id}`);
+await as(U.cust, `select status,payment_status from customer_cancel_order(${o3.id})`, 'cancel before paying');
+await ex(`set role service_role`); console.log('late payment', (await db.query(`select status,payment_status from mark_order_paid('order_Y','pay_2')`)).rows); await ex('reset role');

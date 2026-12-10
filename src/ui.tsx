@@ -1,14 +1,14 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, TextStyle, View, ViewStyle } from 'react-native';
 import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
 import { FLOW, LABEL, Order } from './data';
 import { C } from './theme';
 
-export function Btn({ title, onPress, primary, disabled, style, small }: { title: string; onPress: () => void; primary?: boolean; disabled?: boolean; style?: ViewStyle; small?: boolean }) {
+export function Btn({ title, onPress, primary, disabled, style, small, busy }: { title: string; onPress: () => void; primary?: boolean; disabled?: boolean; style?: ViewStyle; small?: boolean; busy?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
+    <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled || busy}
       style={({ pressed }) => [s.btn, primary && s.pri, small && { minHeight: 40, paddingHorizontal: 12 }, disabled && { opacity: 0.45 }, pressed && { opacity: 0.75 }, style]}>
-      <Text style={[s.btnT, primary && { color: '#fff' }]}>{title}</Text>
+      {busy ? <ActivityIndicator color={primary ? '#fff' : C.ink} /> : <Text style={[s.btnT, primary && { color: '#fff' }]}>{title}</Text>}
     </Pressable>
   );
 }
@@ -46,7 +46,9 @@ export const Badge = ({ text, bg = C.line, color = C.ink }: { text: string; bg?:
   <Text style={[s.badge, { backgroundColor: bg, color }]}>{text}</Text>;
 
 export function Steps({ order }: { order: Order }) {
-  if (order.status === 'rejected') return <Muted style={{ marginTop: 8 }}>The restaurant could not take this order. A full refund is shown as issued.</Muted>;
+  if (order.status === 'rejected' || order.status === 'cancelled')
+    return <Muted style={{ marginTop: 8 }}>{order.status === 'rejected' ? 'The restaurant could not take this order.' : 'This order was cancelled.'}{order.payment_status === 'refund_due' ? ' Your refund is being processed.' : ''}</Muted>;
+  if (order.status === 'awaiting_payment') return <Muted style={{ marginTop: 8 }}>Complete the payment to send this order to the restaurant.</Muted>;
   const k = FLOW.indexOf(order.status);
   return (
     <View style={{ marginTop: 10 }}>
@@ -56,15 +58,25 @@ export function Steps({ order }: { order: Order }) {
         return (
           <View key={st} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
             <View style={[s.dot, done && { backgroundColor: C.ok, borderColor: C.ok }, now && { borderColor: C.accent }]} />
-            <Text style={{ color: done || now ? C.ink : C.muted, fontWeight: now ? '700' : '400' }}>
-              {LABEL[st]}{st === 'picked' && order.rider && k >= 3 ? ` · ${order.rider}` : ''}
-            </Text>
+            <Text style={{ color: done || now ? C.ink : C.muted, fontWeight: now ? '700' : '400' }}>{LABEL[st]}</Text>
           </View>
         );
       })}
     </View>
   );
 }
+
+export function Field({ label, ...p }: TextInputProps & { label: string }) {
+  return (
+    <View>
+      <Text style={s.label}>{label}</Text>
+      <TextInput placeholderTextColor={C.muted} {...p} style={[s.input, p.multiline && { minHeight: 64, paddingTop: 10 }, p.style]} />
+    </View>
+  );
+}
+export const ErrorText = ({ text }: { text: string | null }) => text ? <Text style={{ color: C.bad, marginVertical: 6 }}>{text}</Text> : null;
+export const Loading = () => <View style={{ padding: 40 }}><ActivityIndicator color={C.accent} size="large" /></View>;
+export const Empty = ({ text }: { text: string }) => <Muted style={{ textAlign: 'center', padding: 24 }}>{text}</Muted>;
 
 export const Card = ({ children, style }: { children: React.ReactNode; style?: ViewStyle }) => <View style={[s.card, style]}>{children}</View>;
 

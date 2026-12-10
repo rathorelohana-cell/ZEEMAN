@@ -252,7 +252,9 @@ create function public.mark_order_paid(p_razorpay_order_id text, p_payment_id te
 language plpgsql security definer set search_path = public as $$
 declare o public.orders;
 begin
-  update public.orders set payment_status = 'paid', razorpay_payment_id = p_payment_id, updated_at = now(),
+  -- A payment that lands after the customer cancelled is flagged for refund instead.
+  update public.orders set razorpay_payment_id = p_payment_id, updated_at = now(),
+    payment_status = case when status = 'cancelled' then 'refund_due' else 'paid' end::public.payment_status,
     status = case when status = 'awaiting_payment' then 'placed' else status end
   where razorpay_order_id = p_razorpay_order_id and payment_status in ('pending', 'failed') returning * into o;
   if not found then select * into o from public.orders where razorpay_order_id = p_razorpay_order_id; end if;

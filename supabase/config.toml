@@ -1,0 +1,4 @@
+# Only the settings ZEEMAN relies on. Run `npx supabase init` if you want the full local config.
+[functions.razorpay-webhook]
+# Razorpay cannot send a Supabase login, so this function checks Razorpay's signature instead.
+verify_jwt = false

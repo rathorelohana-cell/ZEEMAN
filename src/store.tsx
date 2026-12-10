@@ -1,66 +1,52 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { DELIVERY_FEE, findItem, FREE_DELIVERY_OVER, Order, PayMethod, Status, TAX_RATE } from './data';
+import { MenuItem, Restaurant, Settings } from './data';
 
-type State = {
-  cart: Record<string, number>; cartRestaurant: string | null; orders: Order[];
-  soldOut: string[]; myRestaurant: string; riderOnline: boolean;
-};
-const initial: State = { cart: {}, cartRestaurant: null, orders: [], soldOut: [], myRestaurant: 'r1', riderOnline: true };
-const KEY = 'zeeman-v1';
-export const RIDER_ME = 'You (Rider)';
+// The cart lives on the phone. Prices shown here are a preview; the server recalculates them when the order is placed.
+type CartLine = { item: MenuItem; qty: number };
+type Cart = { restaurant: Restaurant | null; lines: Record<string, CartLine> };
+const KEY = 'zeeman-cart-v2';
+const empty: Cart = { restaurant: null, lines: {} };
 
-function useStoreValue() {
-  const [s, setS] = useState<State>(initial);
+function useCartValue() {
+  const [cart, setCart] = useState<Cart>(empty);
   const loaded = useRef(false);
   useEffect(() => {
-    AsyncStorage.getItem(KEY).then(v => { if (v) setS({ ...initial, ...JSON.parse(v) }); }).catch(() => {}).finally(() => { loaded.current = true; });
+    AsyncStorage.getItem(KEY).then(v => { if (v) setCart(JSON.parse(v)); }).catch(() => {}).finally(() => { loaded.current = true; });
   }, []);
-  useEffect(() => { if (loaded.current) AsyncStorage.setItem(KEY, JSON.stringify(s)).catch(() => {}); }, [s]);
+  useEffect(() => { if (loaded.current) AsyncStorage.setItem(KEY, JSON.stringify(cart)).catch(() => {}); }, [cart]);
 
-  const lines = Object.entries(s.cart).map(([id, qty]) => ({ item: findItem(id), qty }));
+  const lines = Object.values(cart.lines);
+  const count = lines.reduce((a, l) => a + l.qty, 0);
   const subtotal = lines.reduce((a, l) => a + l.item.price * l.qty, 0);
-  const fee = subtotal === 0 || subtotal >= FREE_DELIVERY_OVER ? 0 : DELIVERY_FEE;
-  const tax = Math.round(subtotal * TAX_RATE);
-  const bill = { lines, subtotal, fee, tax, total: subtotal + fee + tax, count: lines.reduce((a, l) => a + l.qty, 0) };
-
-  const actions = {
-    /** Adds or removes one of a dish. A dish from another restaurant starts a new cart; returns true when that happened. */
-    addToCart(id: string, d: number): boolean {
-      const rid = id.split('-')[0];
-      let reset = false;
-      setS(p => {
-        let cart = { ...p.cart };
-        if (p.cartRestaurant && p.cartRestaurant !== rid && d > 0) { cart = {}; reset = true; }
-        cart[id] = (cart[id] || 0) + d;
-        if (cart[id] <= 0) delete cart[id];
-        return { ...p, cart, cartRestaurant: Object.keys(cart).length ? rid : null };
+  const preview = (s: Settings | null) => {
+    if (!s) return { fee: 0, tax: 0, total: subtotal };
+    const fee = subtotal === 0 || subtotal >= s.free_delivery_over ? 0 : s.delivery_fee;
+    const tax = Math.round((subtotal * s.tax_percent) / 100);
+    return { fee, tax, total: subtotal + fee + tax };
+  };
+  return {
+    restaurant: cart.restaurant, lines, count, subtotal, preview,
+    qtyOf: (id: string) => cart.lines[id]?.qty ?? 0,
+    /** Returns true when adding this dish replaced a cart from another restaurant. */
+    add(r: Restaurant, item: MenuItem, d: number): boolean {
+      const reset = !!cart.restaurant && cart.restaurant.id !== r.id && d > 0;
+      setCart(p => {
+        const base = reset ? {} : { ...p.lines };
+        const qty = (base[item.id]?.qty ?? 0) + d;
+        if (qty <= 0) delete base[item.id]; else base[item.id] = { item, qty };
+        return Object.keys(base).length ? { restaurant: r, lines: base } : empty;
       });
       return reset;
     },
-    placeOrder(info: { name: string; address: string; phone: string; note: string; pay: PayMethod }): Order {
-      const o: Order = {
-        id: String(1001 + s.orders.length), restaurantId: s.cartRestaurant!, items: lines.map(l => ({ id: l.item.id, qty: l.qty })),
-        subtotal, total: bill.total, ...info, status: 'placed', rider: null,
-        time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-      };
-      setS(p => ({ ...p, orders: [...p.orders, o], cart: {}, cartRestaurant: null }));
-      return o;
-    },
-    setStatus(id: string, status: Status, rider?: string) {
-      setS(p => ({ ...p, orders: p.orders.map(o => o.id !== id ? o : { ...o, status, rider: rider ?? (status === 'picked' && !o.rider ? 'Ravi (Rider)' : o.rider) }) }));
-    },
-    toggleSoldOut(id: string) { setS(p => ({ ...p, soldOut: p.soldOut.includes(id) ? p.soldOut.filter(x => x !== id) : [...p.soldOut, id] })); },
-    setMyRestaurant(id: string) { setS(p => ({ ...p, myRestaurant: id })); },
-    setOnline(v: boolean) { setS(p => ({ ...p, riderOnline: v })); },
+    clear: () => setCart(empty),
   };
-  return { ...s, bill, ...actions };
 }
 
-type Store = ReturnType<typeof useStoreValue>;
-const Ctx = createContext<Store | null>(null);
-export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const v = useStoreValue();
+type CartStore = ReturnType<typeof useCartValue>;
+const Ctx = createContext<CartStore | null>(null);
+export function CartProvider({ children }: { children: React.ReactNode }) {
+  const v = useCartValue();
   return <Ctx.Provider value={v}>{children}</Ctx.Provider>;
 }
-export const useStore = () => useContext(Ctx)!;
+export const useCart = () => useContext(Ctx)!;
